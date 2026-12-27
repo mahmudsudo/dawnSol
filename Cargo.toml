@@ -16,6 +16,7 @@ solana-sdk = "2.1"
 spl-associated-token-account = { version = "6", features = ["no-entrypoint"] }
 spl-token = { version = "7", features = ["no-entrypoint"] }
 bs58 = "0.5"
+sha2 = "0.10"
 
 [profile.release]
 opt-level = 3
