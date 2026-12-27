@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use solana_sdk::pubkey::Pubkey;
-use std::{fs::{self, File, OpenOptions}, io::Write, path::{Path, PathBuf}, str::FromStr};
+use std::{fs::{self, File, OpenOptions}, io::Write, path::Path, str::FromStr, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Serialize, Deserialize)]
 struct Checkpoint {
@@ -40,13 +40,10 @@ fn write_checkpoint_atomic(path: &Path, checkpoint: &Checkpoint) -> Result<()> {
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
     let name = path.file_name().context("checkpoint path has no filename")?.to_string_lossy();
-    let tmp: PathBuf = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let tmp = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), nonce));
     let bytes = serde_json::to_vec_pretty(checkpoint)?;
     let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)
-        .or_else(|e| if e.kind() == std::io::ErrorKind::AlreadyExists {
-            fs::remove_file(&tmp)?;
-            OpenOptions::new().write(true).create_new(true).open(&tmp)
-        } else { Err(e) })
         .with_context(|| format!("creating checkpoint temp file {}", tmp.display()))?;
     let write_result = file.write_all(&bytes).and_then(|_| file.write_all(b"\n")).and_then(|_| file.sync_all());
     drop(file);
@@ -70,7 +67,6 @@ pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &P
     let total = 1u64 << puzzle.unknown_positions.len();
     let mut next = load_checkpoint(checkpoint_path, puzzle, total)?;
     let target = Pubkey::from_str(&puzzle.address)?;
-    let mut since_report = 0u64;
     while next < total {
         let end = next.saturating_add(chunk_size).min(total);
         let found = pool.install(|| (next..end).into_par_iter().find_map_any(|index| {
@@ -84,7 +80,6 @@ pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &P
         }
         next = end;
         write_checkpoint_atomic(checkpoint_path, &Checkpoint::new(puzzle.fingerprint(), next))?;
-        since_report += end - (next - (end - (next - (end - next)))); // replaced below
         if next % 10_000_000 < chunk_size {
             eprintln!("Checkpoint durable: {next}/{total} candidates ({:.6}%)", next as f64 / total as f64 * 100.0);
         }
@@ -92,9 +87,10 @@ pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &P
     Ok(None)
 }
 
-pub fn mark_complete(path: &Path, puzzle: &Puzzle) -> Result<()> {
+pub fn mark_progress(path: &Path, puzzle: &Puzzle, next_candidate: u64) -> Result<()> {
     let total = 1u64 << puzzle.unknown_positions.len();
-    write_checkpoint_atomic(path, &Checkpoint::new(puzzle.fingerprint(), total))
+    ensure!(next_candidate <= total, "progress exceeds search space");
+    write_checkpoint_atomic(path, &Checkpoint::new(puzzle.fingerprint(), next_candidate))
 }
 
 #[cfg(test)]
