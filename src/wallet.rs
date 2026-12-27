@@ -35,7 +35,7 @@ pub fn save_recovered_keypair(seed: &[u8; 32], path: &Path) -> Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 let existing: Vec<u8> = serde_json::from_slice(&fs::read(path).context("reading existing recovered-key file")?)
                     .context("parsing existing recovered-key file")?;
-                if existing.as_slice() != bytes {
+                if existing.as_slice() != &bytes[..] {
                     bail!("{} already exists and does not match this candidate; refusing to overwrite", path.display());
                 }
                 eprintln!("Matching recovered keypair already exists at {}", path.display());
