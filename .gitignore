@@ -4,3 +4,8 @@
 /dawn-recovered-keypair.json
 /*.keypair.json
 .env
+
+# Local secrets and resumable state (never commit these)
+**/*keypair*.json
+**/*checkpoint*.json
+**/.dawn.*.tmp
