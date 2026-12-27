@@ -37,6 +37,31 @@ fn main() -> Result<()> {
     }
 
     let puzzle = puzzle::Puzzle::dawn()?;
+
+    // If a previous run saved the recovered key but the claim failed or the host
+    // shut down during submission, retry the claim directly instead of searching again.
+    if args.claim && args.recovered_keypair.exists() {
+        let recovered = read_keypair_file(&args.recovered_keypair)
+            .map_err(|e| anyhow::anyhow!("Could not read saved recovered keypair {}: {e}", args.recovered_keypair.display()))?;
+        if recovered.pubkey().to_string() != puzzle.address {
+            anyhow::bail!("saved recovered keypair does not match Dawn target; refusing to use it");
+        }
+        let bytes = recovered.to_bytes();
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&bytes[..32]);
+        let payer_path = args.fee_payer.as_ref().expect("validated above");
+        let fee_payer = read_keypair_file(payer_path)
+            .map_err(|e| anyhow::anyhow!("Could not read fee-payer keypair {}: {e}", payer_path.display()))?;
+        claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, &fee_payer)
+            .context("claim retry failed; recovered keypair remains saved locally")?;
+        search::mark_progress(&args.checkpoint, &puzzle, 1u64 << puzzle.unknown_positions.len())?;
+        if let Err(error) = std::fs::remove_file(&args.recovered_keypair) {
+            eprintln!("WARNING: claim confirmed but recovered key file could not be removed: {error}");
+        } else {
+            eprintln!("Claim confirmed; local recovered-key file removed.");
+        }
+        return Ok(());
+    }
     let workers = if args.workers == 0 {
         std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
     } else {
