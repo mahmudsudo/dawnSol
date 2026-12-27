@@ -1,0 +1,24 @@
+[package]
+name = "dawn-solver"
+version = "0.1.0"
+edition = "2021"
+description = "Local CPU solver for the public BTC Puzzle Dawn challenge"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = "2"
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+solana-client = "2.1"
+solana-sdk = "2.1"
+spl-associated-token-account = { version = "6", features = ["no-entrypoint"] }
+spl-token = { version = "7", features = ["no-entrypoint"] }
+bs58 = "0.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
