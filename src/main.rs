@@ -60,6 +60,9 @@ fn main() -> Result<()> {
     // the owner retains a local Solana CLI-compatible keypair file.
     wallet::save_recovered_keypair(&seed, &args.recovered_keypair)?;
     eprintln!("Exact public-key match found at candidate index {candidate_index}.");
+    // Commit progress only after the private key backup is durable. A crash before
+    // this point repeats at most the current chunk; a crash after it resumes after the hit.
+    search::mark_progress(&args.checkpoint, &puzzle, candidate_index + 1)?;
 
     if args.claim {
         let payer_path = args.fee_payer.as_ref().expect("validated above");
@@ -73,7 +76,7 @@ fn main() -> Result<()> {
         claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, &fee_payer)
             .context("wBTC claim failed; recovered keypair remains saved locally")?;
 
-        search::mark_complete(&args.checkpoint, 1u64 << puzzle.unknown_positions.len())?;
+        search::mark_progress(&args.checkpoint, &puzzle, 1u64 << puzzle.unknown_positions.len())?;
         if let Err(error) = std::fs::remove_file(&args.recovered_keypair) {
             eprintln!(
                 "WARNING: transfer succeeded, but could not remove recovered private key file {}: {error}",
