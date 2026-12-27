@@ -16,7 +16,7 @@ pub fn save_recovered_keypair(seed: &[u8; 32], path: &Path) -> Result<()> {
 
     match OpenOptions::new().write(true).create_new(true).mode(0o600).open(path) {
         Ok(mut file) => {
-            if let Err(error) = file.write_all(&payload).and_then(|_| file.write_all(b"\\n")).and_then(|_| file.sync_all()) {
+            if let Err(error) = file.write_all(&payload).and_then(|_| file.write_all(b"\n")).and_then(|_| file.sync_all()) {
                 drop(file);
                 let _ = fs::remove_file(path);
                 return Err(error).with_context(|| format!("writing recovered keypair {}", path.display()));
