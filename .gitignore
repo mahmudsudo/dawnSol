@@ -1,0 +1,6 @@
+/target/
+/dawn.checkpoint.json
+/dawn.checkpoint.tmp
+/dawn-recovered-keypair.json
+/*.keypair.json
+.env
