@@ -29,7 +29,7 @@ cargo build --release
 ./target/release/dawn-solver --workers 0
 ```
 
-The solver uses all available logical CPUs by default. It writes `dawn.checkpoint.json` after each chunk and resumes from that position on restart.
+The solver uses all available logical CPUs by default. It writes `dawn.checkpoint.json` after each chunk and resumes from that position on restart.\n\n### Crash-safe checkpoints\n\nEach checkpoint records the next candidate, number checked, format version, and a SHA-256 puzzle fingerprint/checksum. Updates use a unique temporary file in the same directory, write and flush the complete JSON, call `fsync` on the file, atomically rename it over the previous checkpoint, then `fsync` the parent directory. A crash during a write therefore leaves either the previous complete checkpoint or the new complete checkpoint; an interrupted chunk may be repeated, but committed work is not lost. Corrupt or mismatched checkpoints are rejected rather than silently restarted. Keep the checkpoint on a persistent local filesystem.\n\nThe default chunk is 1,048,576 candidates. Reduce `--chunk-size` for more frequent durable progress updates (at the cost of more filesystem writes), or increase it for less I/O. Example: `--chunk-size 262144`.\n\nIf a candidate is found, the recovered keypair is durably saved before progress advances beyond it. If the process is restarted with `--claim` and that saved keypair exists, it retries the claim directly instead of restarting the search.
 
 ## Search and claim
 
