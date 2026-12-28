@@ -12,9 +12,9 @@ pub fn save_recovered_keypair(seed: &[u8; 32], path: &Path) -> Result<()> {
     let mut bytes = [0u8; 64];
     bytes[..32].copy_from_slice(seed);
     bytes[32..].copy_from_slice(&public);
-    let keypair = Keypair::from_bytes(&bytes).context("validating recovered Solana keypair")?;
+    let keypair = Keypair::try_from(&bytes[..]).context("validating recovered Solana keypair")?;
     if keypair.pubkey().to_bytes() != public { bail!("recovered keypair public-key validation failed"); }
-    let payload = serde_json::to_vec(&bytes)?;
+    let payload = serde_json::to_vec(&bytes.to_vec())?;
 
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent)?;
