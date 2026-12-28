@@ -13,7 +13,7 @@ pub fn transfer_all_wbtc(rpc_url: &str, puzzle: &Puzzle, seed: &[u8; 32], fee_pa
     seed_and_pubkey[..32].copy_from_slice(seed);
     let signing = ed25519_dalek::SigningKey::from_bytes(seed);
     seed_and_pubkey[32..].copy_from_slice(&signing.verifying_key().to_bytes());
-    let source = Keypair::from_bytes(&seed_and_pubkey).context("constructing recovered keypair")?;
+    let source = Keypair::try_from(&seed_and_pubkey[..]).context("constructing recovered keypair")?;
     ensure!(source.pubkey().to_string() == puzzle.address, "recovered key does not match puzzle address");
     ensure!(fee_payer.pubkey() != source.pubkey(), "fee payer must be a different wallet");
 
