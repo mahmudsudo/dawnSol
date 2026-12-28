@@ -34,7 +34,8 @@ struct Args {
 }
 
 fn decode_fee_payer_hex(input: &str) -> Result<Keypair> {
-    let input = input.trim().strip_prefix("0x").or_else(|| input.trim().strip_prefix("0X")).unwrap_or(input.trim());
+    let trimmed = input.trim();
+    let input = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
     ensure!(!input.is_empty() && input.len() % 2 == 0, "hex key must contain an even number of characters");
     let mut bytes = Vec::with_capacity(input.len() / 2);
     for pair in input.as_bytes().chunks_exact(2) {
@@ -94,6 +95,20 @@ fn main() -> Result<()> {
 
     let puzzle = puzzle::Puzzle::dawn()?;
 
+    // Collect and validate the separate fee payer before beginning an expensive search.
+    // The secret remains only in process memory and is never printed or written to disk.
+    let fee_payer = if args.claim {
+        let payer = load_fee_payer(&args)?;
+        ensure!(
+            payer.pubkey().to_string() != puzzle.address,
+            "fee payer must be a different wallet from the Dawn target"
+        );
+        eprintln!("Fee payer loaded and validated: {}", payer.pubkey());
+        Some(payer)
+    } else {
+        None
+    };
+
     // If a previous run saved the recovered key but the host shut down during submission,
     // retry the claim directly instead of searching again.
     if args.claim && args.recovered_keypair.exists() {
@@ -103,8 +118,7 @@ fn main() -> Result<()> {
         let bytes = recovered.to_bytes();
         let mut seed = [0u8; 32];
         seed.copy_from_slice(&bytes[..32]);
-        let fee_payer = load_fee_payer(&args)?;
-        claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, &fee_payer)
+        claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, fee_payer.as_ref().expect("claim requires fee payer"))
             .context("claim retry failed; recovered keypair remains saved locally")?;
         search::mark_progress(&args.checkpoint, &puzzle, 1u64 << puzzle.unknown_positions.len())?;
         if let Err(error) = std::fs::remove_file(&args.recovered_keypair) {
@@ -139,10 +153,13 @@ fn main() -> Result<()> {
     search::mark_progress(&args.checkpoint, &puzzle, candidate_index + 1)?;
 
     if args.claim {
-        let fee_payer = load_fee_payer(&args)?;
-        ensure!(fee_payer.pubkey().to_string() != puzzle.address, "fee payer must be a different wallet; recovered keypair remains saved");
-        claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, &fee_payer)
-            .context("wBTC claim failed; recovered keypair remains saved locally")?;
+        claim::transfer_all_wbtc(
+            &args.rpc,
+            &puzzle,
+            &seed,
+            fee_payer.as_ref().expect("claim requires fee payer"),
+        )
+        .context("wBTC claim failed; recovered keypair remains saved locally")?;
         search::mark_progress(&args.checkpoint, &puzzle, 1u64 << puzzle.unknown_positions.len())?;
         if let Err(error) = std::fs::remove_file(&args.recovered_keypair) {
             eprintln!("WARNING: transfer succeeded, but could not remove recovered private key file {}: {error}", args.recovered_keypair.display());
