@@ -66,7 +66,13 @@ pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &P
     let pool = rayon::ThreadPoolBuilder::new().num_threads(workers.max(1)).build()?;
     let total = 1u64 << puzzle.unknown_positions.len();
     let mut next = load_checkpoint(checkpoint_path, puzzle, total)?;
+    let start = next;
+    let started = std::time::Instant::now();
     let target = Pubkey::from_str(&puzzle.address)?;
+    eprintln!(
+        "Search started at {next}/{total} ({:.6}%); progress is reported after each durable chunk.",
+        next as f64 / total as f64 * 100.0
+    );
     while next < total {
         let end = next.saturating_add(chunk_size).min(total);
         let found = pool.install(|| (next..end).into_par_iter().find_map_any(|index| {
@@ -80,9 +86,19 @@ pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &P
         }
         next = end;
         write_checkpoint_atomic(checkpoint_path, &Checkpoint::new(puzzle.fingerprint(), next))?;
-        if next % 10_000_000 < chunk_size {
-            eprintln!("Checkpoint durable: {next}/{total} candidates ({:.6}%)", next as f64 / total as f64 * 100.0);
-        }
+
+        let elapsed = started.elapsed().as_secs_f64();
+        let checked = next - start;
+        let rate = if elapsed > 0.0 { checked as f64 / elapsed } else { 0.0 };
+        let remaining = total - next;
+        let eta_seconds = if rate > 0.0 { remaining as f64 / rate } else { f64::INFINITY };
+        eprintln!(
+            "Progress: {next}/{total} ({:.6}%) | {:.0} candidates/s | elapsed {:.1}s | ETA {}",
+            next as f64 / total as f64 * 100.0,
+            rate,
+            elapsed,
+            format_duration(eta_seconds)
+        );
     }
     Ok(None)
 }
