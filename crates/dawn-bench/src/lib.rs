@@ -1,4 +1,5 @@
 //! Deterministic synthetic workload runner; no interval enumeration or cryptography.
+
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -44,6 +45,7 @@ impl std::fmt::Display for BenchmarkError {
         }
     }
 }
+
 impl std::error::Error for BenchmarkError {}
 
 pub fn run_synthetic_benchmark(
@@ -52,9 +54,16 @@ pub fn run_synthetic_benchmark(
     worker_count: usize,
     operations_per_worker: u64,
 ) -> Result<SyntheticBenchmarkResult, BenchmarkError> {
-    if worker_count == 0 { return Err(BenchmarkError::ZeroWorkers); }
-    if worker_count > 256 { return Err(BenchmarkError::TooManyWorkers); }
-    if operations_per_worker == 0 { return Err(BenchmarkError::ZeroOperations); }
+    if worker_count == 0 {
+        return Err(BenchmarkError::ZeroWorkers);
+    }
+    if worker_count > 256 {
+        return Err(BenchmarkError::TooManyWorkers);
+    }
+    if operations_per_worker == 0 {
+        return Err(BenchmarkError::ZeroOperations);
+    }
+
     let operations = (worker_count as u64)
         .checked_mul(operations_per_worker)
         .ok_or(BenchmarkError::OperationCountOverflow)?;
@@ -62,11 +71,20 @@ pub fn run_synthetic_benchmark(
     let started = Instant::now();
     let checksum = thread::scope(|scope| {
         let handles: Vec<_> = (0..worker_count)
-            .map(|index| scope.spawn(move || arithmetic_work(index as u64, operations_per_worker)))
+            .map(|index| {
+                scope.spawn(move || arithmetic_work(index as u64, operations_per_worker))
+            })
             .collect();
-        handles.into_iter().enumerate().fold(0_u64, |acc, (index, handle)| {
-            acc ^ handle.join().expect("synthetic worker panicked").rotate_left((index % 64) as u32)
-        })
+
+        handles
+            .into_iter()
+            .enumerate()
+            .fold(0_u64, |acc, (index, handle)| {
+                acc ^ handle
+                    .join()
+                    .expect("synthetic worker panicked")
+                    .rotate_left((index % 64) as u32)
+            })
     });
     let elapsed = started.elapsed();
 
@@ -86,6 +104,7 @@ pub fn run_synthetic_benchmark(
 
 fn arithmetic_work(worker_index: u64, operations: u64) -> u64 {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64 ^ worker_index;
+
     for _ in 0..operations {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut mixed = state;
@@ -93,6 +112,7 @@ fn arithmetic_work(worker_index: u64, operations: u64) -> u64 {
         mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         state = mixed ^ (mixed >> 31);
     }
+
     state
 }
 
@@ -102,17 +122,27 @@ mod tests {
 
     #[test]
     fn reports_exact_operation_count_and_repeatable_checksum() {
-        let a = run_synthetic_benchmark("test", 3, 2, 100).unwrap();
-        let b = run_synthetic_benchmark("test", 3, 2, 100).unwrap();
-        assert_eq!(a.record.operations, 200);
-        assert_eq!(a.record.target_count, 3);
-        assert_eq!(a.checksum, b.checksum);
+        let first = run_synthetic_benchmark("test", 3, 2, 100).unwrap();
+        let second = run_synthetic_benchmark("test", 3, 2, 100).unwrap();
+
+        assert_eq!(first.record.operations, 200);
+        assert_eq!(first.record.target_count, 3);
+        assert_eq!(first.checksum, second.checksum);
     }
 
     #[test]
     fn rejects_invalid_configuration() {
-        assert_eq!(run_synthetic_benchmark("test", 1, 0, 10).unwrap_err(), BenchmarkError::ZeroWorkers);
-        assert_eq!(run_synthetic_benchmark("test", 1, 1, 0).unwrap_err(), BenchmarkError::ZeroOperations);
-        assert_eq!(run_synthetic_benchmark("test", 1, 257, 10).unwrap_err(), BenchmarkError::TooManyWorkers);
+        assert_eq!(
+            run_synthetic_benchmark("test", 1, 0, 10).unwrap_err(),
+            BenchmarkError::ZeroWorkers
+        );
+        assert_eq!(
+            run_synthetic_benchmark("test", 1, 1, 0).unwrap_err(),
+            BenchmarkError::ZeroOperations
+        );
+        assert_eq!(
+            run_synthetic_benchmark("test", 1, 257, 10).unwrap_err(),
+            BenchmarkError::TooManyWorkers
+        );
     }
 }
