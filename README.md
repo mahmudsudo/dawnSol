@@ -1,69 +1,38 @@
-# Dawn Solver
+# DAWN Research Engine
 
-A local Rust CPU solver for the public BTC Puzzle **Dawn (level 07)** challenge. It reconstructs the supplied 16×16 snake-order clue, searches the 52 unknown Ed25519 seed bits, verifies the derived Solana public key, and can optionally transfer the challenge's classic-SPL wBTC balance using a separate local fee payer.
+DAWN is a chain-independent framework for studying bounded-interval search properties and reproducible algorithm benchmarks using synthetic, non-production mathematical fixtures.
 
-## Security and key handling
+The original Dawn Solana challenge implementation remains available on `main`. This branch begins a research-oriented workspace refactor. It deliberately does not implement recovery of production wallet credentials, chain-specific private-key search, transaction signing, or asset transfers.
 
-- Never paste either private key into chat, a website, an issue, or a pull request.
-- The fee payer can be loaded from a local Solana CLI JSON keypair file, or entered as hex through a hidden terminal prompt.
-- Hex input accepts either a 32-byte Ed25519 seed (64 hex characters) or a 64-byte Solana keypair (128 hex characters). An optional `0x` prefix is accepted. For 64-byte input, the public-key half is checked against the seed.
-- The hex is read without terminal echo and is not written to disk, shell history, process arguments, or logs.
-- When a candidate matches, the recovered keypair is written **before** any claim attempt to `dawn-recovered-keypair.json` (or the `--recovered-keypair` path).
-- The file uses the standard 64-byte Solana keypair JSON format, is created with Unix permissions `0600`, and is never overwritten.
-- If claiming is disabled or the transfer/confirmation fails, the recovered keypair file is retained.
-- If the transfer is confirmed, the program attempts to remove the recovered keypair file. If removal fails, it prints a warning.
-- Secret files and checkpoints are excluded by `.gitignore`. Do not force-add them.
-- The candidate is checked against the exact public key before it is saved or used.
-- The fee payer must be a different wallet and must have enough SOL for fees and possible ATA creation.
+## Workspace
 
-## Build (Linux)
+- `dawn-core`: validated interval and experiment metadata types.
+- `dawn-bench`: benchmark measurements and machine-readable result structures.
+- `dawn-fixtures`: deterministic, explicitly synthetic benchmark scenarios.
+- `dawn-cli`: command-line entry point for inspecting fixtures and benchmark configuration.
+
+## Build
 
 ```bash
-cargo test --release
-cargo build --release
+cargo test --workspace
+cargo build --release --workspace
+cargo run -p dawn-cli -- info
 ```
 
-## Search only
+## Research principles
 
-```bash
-./target/release/dawn-solver --workers 0
-```
+1. Keep chain-specific encodings separate from mathematical experiment definitions.
+2. Distinguish proven complexity bounds from empirical measurements.
+3. Record operation counts, elapsed time, memory, worker count, and fixture identity.
+4. Use reproducible synthetic fixtures; never use real wallet secrets or funded addresses as benchmark targets.
+5. Do not infer a square-root-in-target-count speedup without an algorithm and experiment that establish it for the exact problem.
 
-The solver uses all available logical CPUs by default. It writes `dawn.checkpoint.json` after each chunk and resumes from that position on restart.
+## Planned work
 
-### Crash-safe checkpoints
+1. Add interval validation and serialization.
+2. Define benchmark protocol and result schema.
+3. Add small synthetic-group fixtures with known answers.
+4. Implement safe, bounded toy experiments and compare independent versus shared bookkeeping costs.
+5. Publish scaling reports and document the assumptions behind each result.
 
-Each checkpoint records the next candidate, number checked, format version, and a SHA-256 puzzle fingerprint/checksum. Updates use a unique temporary file in the same directory, write and flush the complete JSON, call `fsync` on the file, atomically rename it over the previous checkpoint, then `fsync` the parent directory. A crash during a write therefore leaves either the previous complete checkpoint or the new complete checkpoint; an interrupted chunk may be repeated, but committed work is not lost. Corrupt or mismatched checkpoints are rejected rather than silently restarted. Keep the checkpoint on a persistent local filesystem.
-
-The default chunk is 1,048,576 candidates. Reduce `--chunk-size` for more frequent durable progress updates (at the cost of more filesystem writes), or increase it for less I/O. Example: `--chunk-size 262144`.
-
-If a candidate is found, the recovered keypair is durably saved before progress advances beyond it. If the process is restarted with `--claim` and that saved keypair exists, it retries the claim directly instead of restarting the search.
-
-## Search and claim
-
-Fund a separate fee-payer wallet with enough SOL. Choose one of these methods.
-
-**Option A: hidden hex prompt (recommended if copying from Phantom)**
-
-```bash
-./target/release/dawn-solver --workers 0 --claim --fee-payer-hex-prompt
-```
-
-The terminal will prompt for the key with input hidden. Paste the hex value and press Enter. Do not include quotes. The prompt accepts a 32-byte seed or a 64-byte Solana keypair encoded as hex.
-
-**Option B: Solana CLI JSON keypair file**
-
-```bash
-chmod 600 ~/.config/solana/fee-payer.json
-./target/release/dawn-solver --workers 0 --claim --fee-payer ~/.config/solana/fee-payer.json
-```
-
-If the transaction fails, the recovered keypair remains in `dawn-recovered-keypair.json`. If the transfer succeeds, the solver removes that file to reduce the risk of reusing the key.
-
-## Search size and limitations
-
-There are `2^52 = 4,503,599,627,370,496` candidates. This implementation performs one Ed25519 public-key derivation per candidate. It is a straightforward CPU search, not a GPU implementation, and makes no completion-time guarantee. Benchmark on the target machine before committing substantial compute resources.
-
-## Encoding caveat
-
-The clue supplied to the solver is 256 characters with 52 unknown positions. The code interprets it as snake traversal order and maps odd rows back into row-major seed positions. Verify this interpretation against the challenge's published encoding before a long run.
+Ethereum and Bitcoin may later have separate public-data adapters for challenge metadata and address/public-key format validation. They must not be coupled to the core benchmark engine.
