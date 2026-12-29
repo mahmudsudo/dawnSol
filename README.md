@@ -1,38 +1,31 @@
-# DAWN Research Engine
+# DAWN
 
-DAWN is a chain-independent framework for studying bounded-interval search properties and reproducible algorithm benchmarks using synthetic, non-production mathematical fixtures.
-
-The original Dawn Solana challenge implementation remains available on `main`. This branch begins a research-oriented workspace refactor. It deliberately does not implement recovery of production wallet credentials, chain-specific private-key search, transaction signing, or asset transfers.
+DAWN is a chain-independent research framework for bounded-interval experiment design, reproducibility, and workload performance using synthetic fixtures.
 
 ## Workspace
 
-- `dawn-core`: validated interval and experiment metadata types.
-- `dawn-bench`: benchmark measurements and machine-readable result structures.
-- `dawn-fixtures`: deterministic, explicitly synthetic benchmark scenarios.
-- `dawn-cli`: command-line entry point for inspecting fixtures and benchmark configuration.
+- `dawn-core`: checked interval primitives.
+- `dawn-fixtures`: deterministic synthetic scenarios.
+- `dawn-bench`: benchmark records and a bounded synthetic arithmetic workload runner.
+- `dawn-cli`: inspection and benchmark commands.
 
-## Build
+The benchmark runner measures thread scheduling and deterministic integer-arithmetic throughput. It does **not** enumerate interval candidates, perform cryptography, recover credentials, or interact with production wallets.
+
+## Run locally
 
 ```bash
 cargo test --workspace
-cargo build --release --workspace
 cargo run -p dawn-cli -- info
+cargo run --release -p dawn-cli -- bench
+cargo run --release -p dawn-cli -- bench 4 1000000
 ```
 
-## Research principles
+The benchmark command accepts an optional worker count (1–256) and operations per worker (default: 100,000). Compare runs on the same machine and under similar system load. Checksums are deterministic for a given worker/operation configuration; elapsed time is expected to vary.
 
-1. Keep chain-specific encodings separate from mathematical experiment definitions.
-2. Distinguish proven complexity bounds from empirical measurements.
-3. Record operation counts, elapsed time, memory, worker count, and fixture identity.
-4. Use reproducible synthetic fixtures; never use real wallet secrets or funded addresses as benchmark targets.
-5. Do not infer a square-root-in-target-count speedup without an algorithm and experiment that establish it for the exact problem.
+## Research discipline
 
-## Planned work
+Keep theoretical complexity claims separate from empirical measurements. Record machine details, compiler version, build profile, workload parameters, and repeated-run distributions before drawing performance conclusions. Synthetic scheduler measurements are not evidence of cryptographic search performance.
 
-1. Add interval validation and serialization.
-2. Define benchmark protocol and result schema.
-3. Add small synthetic-group fixtures with known answers.
-4. Implement safe, bounded toy experiments and compare independent versus shared bookkeeping costs.
-5. Publish scaling reports and document the assumptions behind each result.
+## Explicit exclusions
 
-Ethereum and Bitcoin may later have separate public-data adapters for challenge metadata and address/public-key format validation. They must not be coupled to the core benchmark engine.
+This project does not provide production wallet credential recovery, chain-specific private-key search, transaction signing, or asset transfers. Public-chain data parsing and synthetic test fixtures may be added independently of any credential-recovery workflow.
