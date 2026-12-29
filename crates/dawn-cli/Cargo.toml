@@ -10,5 +10,6 @@ name = "dawn"
 path = "src/main.rs"
 
 [dependencies]
+dawn-bench = { path = "../dawn-bench" }
 dawn-core = { path = "../dawn-core" }
 dawn-fixtures = { path = "../dawn-fixtures" }
