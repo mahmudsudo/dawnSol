@@ -25,7 +25,7 @@ struct Args {
     /// Local Solana fee-payer keypair JSON file.
     #[arg(long, conflicts_with = "fee_payer_hex_prompt")]
     fee_payer: Option<PathBuf>,
-    /// Prompt securely for a 32-byte seed or 64-byte Solana keypair encoded as hexadecimal.
+    /// Prompt securely for a Phantom key encoded as hex or base58.
     #[arg(long, conflicts_with = "fee_payer")]
     fee_payer_hex_prompt: bool,
     /// Where to save the recovered keypair if claiming is disabled or the transfer fails.
@@ -33,25 +33,9 @@ struct Args {
     recovered_keypair: PathBuf,
 }
 
-fn decode_fee_payer_hex(input: &str) -> Result<Keypair> {
-    let trimmed = input.trim();
-    let input = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
-    ensure!(!input.is_empty() && input.len() % 2 == 0, "hex key must contain an even number of characters");
-    let mut bytes = Vec::with_capacity(input.len() / 2);
-    for pair in input.as_bytes().chunks_exact(2) {
-        let digit = |b: u8| -> Result<u8> {
-            match b {
-                b'0'..=b'9' => Ok(b - b'0'),
-                b'a'..=b'f' => Ok(b - b'a' + 10),
-                b'A'..=b'F' => Ok(b - b'A' + 10),
-                _ => bail!("fee-payer key contains a non-hexadecimal character"),
-            }
-        };
-        bytes.push((digit(pair[0])? << 4) | digit(pair[1])?);
-    }
-
+fn keypair_from_secret_bytes(bytes: &[u8]) -> Result<Keypair> {
     let seed: [u8; 32] = match bytes.len() {
-        32 => bytes.as_slice().try_into().expect("length checked"),
+        32 => bytes.try_into().expect("length checked"),
         64 => {
             let seed: [u8; 32] = bytes[..32].try_into().expect("length checked");
             let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
@@ -61,14 +45,44 @@ fn decode_fee_payer_hex(input: &str) -> Result<Keypair> {
             );
             seed
         }
-        _ => bail!("expected 64 hex characters (32-byte seed) or 128 hex characters (64-byte Solana keypair)"),
+        _ => bail!("decoded key must be 32 or 64 bytes; got {}", bytes.len()),
     };
-
     let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
     let mut keypair_bytes = [0u8; 64];
     keypair_bytes[..32].copy_from_slice(&seed);
     keypair_bytes[32..].copy_from_slice(&signing.verifying_key().to_bytes());
     Keypair::try_from(&keypair_bytes[..]).context("constructing fee-payer keypair")
+}
+
+fn decode_fee_payer_secret(input: &str) -> Result<Keypair> {
+    let trimmed = input.trim();
+    let without_prefix = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
+
+    // Hex is unambiguous at the standard 32-byte / 64-byte lengths. Phantom's
+    // exported Solana private key is commonly base58, so accept that as well.
+    let looks_hex = (without_prefix.len() == 64 || without_prefix.len() == 128)
+        && without_prefix.bytes().all(|b| b.is_ascii_hexdigit());
+
+    if looks_hex {
+        let mut bytes = Vec::with_capacity(without_prefix.len() / 2);
+        for pair in without_prefix.as_bytes().chunks_exact(2) {
+            let digit = |b: u8| -> Result<u8> {
+                match b {
+                    b'0'..=b'9' => Ok(b - b'0'),
+                    b'a'..=b'f' => Ok(b - b'a' + 10),
+                    b'A'..=b'F' => Ok(b - b'A' + 10),
+                    _ => bail!("invalid hexadecimal digit"),
+                }
+            };
+            bytes.push((digit(pair[0])? << 4) | digit(pair[1])?);
+        }
+        return keypair_from_secret_bytes(&bytes).context("invalid hexadecimal private key");
+    }
+
+    let bytes = bs58::decode(trimmed)
+        .into_vec()
+        .context("input is neither 64/128-character hex nor valid base58")?;
+    keypair_from_secret_bytes(&bytes).context("invalid base58 Solana private key")
 }
 
 fn load_fee_payer(args: &Args) -> Result<Keypair> {
@@ -77,9 +91,9 @@ fn load_fee_payer(args: &Args) -> Result<Keypair> {
             .map_err(|e| anyhow::anyhow!("Could not read fee-payer keypair {}: {e}", path.display()));
     }
     if args.fee_payer_hex_prompt {
-        let secret = rpassword::prompt_password("Paste Phantom fee-payer private key hex (input hidden): ")
+        let secret = rpassword::prompt_password("Paste Phantom private key (hex or base58, input hidden): ")
             .context("reading fee-payer key")?;
-        return decode_fee_payer_hex(&secret).context("invalid fee-payer hex key");
+        return decode_fee_payer_secret(&secret).context("invalid Phantom fee-payer private key");
     }
     bail!("claiming requires either --fee-payer /path/to/keypair.json or --fee-payer-hex-prompt")
 }
@@ -94,23 +108,15 @@ fn main() -> Result<()> {
     }
 
     let puzzle = puzzle::Puzzle::dawn()?;
-
-    // Collect and validate the separate fee payer before beginning an expensive search.
-    // The secret remains only in process memory and is never printed or written to disk.
     let fee_payer = if args.claim {
         let payer = load_fee_payer(&args)?;
-        ensure!(
-            payer.pubkey().to_string() != puzzle.address,
-            "fee payer must be a different wallet from the Dawn target"
-        );
+        ensure!(payer.pubkey().to_string() != puzzle.address, "fee payer must be a different wallet from the Dawn target");
         eprintln!("Fee payer loaded and validated: {}", payer.pubkey());
         Some(payer)
     } else {
         None
     };
 
-    // If a previous run saved the recovered key but the host shut down during submission,
-    // retry the claim directly instead of searching again.
     if args.claim && args.recovered_keypair.exists() {
         let recovered = read_keypair_file(&args.recovered_keypair)
             .map_err(|e| anyhow::anyhow!("Could not read saved recovered keypair {}: {e}", args.recovered_keypair.display()))?;
@@ -153,13 +159,8 @@ fn main() -> Result<()> {
     search::mark_progress(&args.checkpoint, &puzzle, candidate_index + 1)?;
 
     if args.claim {
-        claim::transfer_all_wbtc(
-            &args.rpc,
-            &puzzle,
-            &seed,
-            fee_payer.as_ref().expect("claim requires fee payer"),
-        )
-        .context("wBTC claim failed; recovered keypair remains saved locally")?;
+        claim::transfer_all_wbtc(&args.rpc, &puzzle, &seed, fee_payer.as_ref().expect("claim requires fee payer"))
+            .context("wBTC claim failed; recovered keypair remains saved locally")?;
         search::mark_progress(&args.checkpoint, &puzzle, 1u64 << puzzle.unknown_positions.len())?;
         if let Err(error) = std::fs::remove_file(&args.recovered_keypair) {
             eprintln!("WARNING: transfer succeeded, but could not remove recovered private key file {}: {error}", args.recovered_keypair.display());
