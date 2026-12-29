@@ -1,11 +1,14 @@
 name: Rust CI
 on:
   push:
-    branches: [main]
+    branches: [main, research-engine]
   pull_request:
-    branches: [main]
+    branches: [main, research-engine]
+permissions:
+  contents: read
 jobs:
   test:
+    name: Rust workspace
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,6 +16,11 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all
-      - run: cargo test --all-targets
-      - run: cargo build --release
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test workspace
+        run: cargo test --workspace --all-targets
+      - name: Build release workspace
+        run: cargo build --release --workspace
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
