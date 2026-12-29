@@ -61,6 +61,26 @@ fn load_checkpoint(path: &Path, puzzle: &Puzzle, total: u64) -> Result<u64> {
     Ok(cp.next_candidate)
 }
 
+fn format_duration(seconds: f64) -> String {
+    if !seconds.is_finite() {
+        return "unknown".to_string();
+    }
+    let total = seconds.max(0.0) as u64;
+    let days = total / 86_400;
+    let hours = (total % 86_400) / 3_600;
+    let minutes = (total % 3_600) / 60;
+    let secs = total % 60;
+    if days > 0 {
+        format!("{days}d {hours:02}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes:02}m")
+    } else if minutes > 0 {
+        format!("{minutes}m {secs:02}s")
+    } else {
+        format!("{secs}s")
+    }
+}
+
 pub fn run(puzzle: &Puzzle, workers: usize, chunk_size: u64, checkpoint_path: &Path) -> Result<Option<(u64, [u8; 32])>> {
     ensure!(chunk_size > 0, "chunk size must be greater than zero");
     let pool = rayon::ThreadPoolBuilder::new().num_threads(workers.max(1)).build()?;
